@@ -27,7 +27,7 @@ function toHex(bytes: Uint8Array): string {
     .join('');
 }
 
-function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) {
@@ -143,8 +143,25 @@ export async function getUserPublicView(env: Env, user: UserRow): Promise<UserPu
     .bind(user.id)
     .first<SubscriptionRow>();
 
-  const isPro = Boolean(sub && sub.status === 'ACTIVE' && sub.expiry_time_ms > nowMs);
-  const proExpiryMs = isPro && sub ? sub.expiry_time_ms : null;
+  const playExpiryMs =
+    sub && sub.status === 'ACTIVE' && sub.expiry_time_ms > nowMs ? sub.expiry_time_ms : 0;
+
+  let giftExpiryMs = 0;
+  try {
+    const giftRow = await env.DB.prepare(
+      'SELECT MAX(granted_until_ms) as max_until FROM gift_redemptions WHERE user_id = ? AND granted_until_ms > ?'
+    )
+      .bind(user.id, nowMs)
+      .first<{ max_until: number | null }>();
+    giftExpiryMs = Number(giftRow?.max_until ?? 0);
+  } catch {
+    // Gracefully fall back if migration 0002 has not yet been applied
+    giftExpiryMs = 0;
+  }
+
+  const bestExpiryMs = Math.max(playExpiryMs, giftExpiryMs);
+  const isPro = bestExpiryMs > nowMs;
+  const proExpiryMs = isPro ? bestExpiryMs : null;
 
   const usageRow = await env.DB.prepare(
     'SELECT COUNT(*) as cnt FROM ai_usage_logs WHERE user_id = ? AND created_at_ms >= ?'
@@ -203,6 +220,7 @@ export async function deleteUserCascade(env: Env, userId: string): Promise<void>
     env.DB.prepare('DELETE FROM sync_blobs WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM ai_usage_logs WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM subscriptions WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM gift_redemptions WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(userId),
   ]);
 }

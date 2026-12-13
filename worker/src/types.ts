@@ -2,6 +2,7 @@ export interface Env {
   DB: D1Database;
   AI: Ai;
   JWT_SECRET: string;
+  ADMIN_SECRET?: string;
   GEMINI_API_KEY?: string;
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?: string;
   GOOGLE_PLAY_PACKAGE_NAME?: string;
@@ -48,4 +49,23 @@ export interface UserPublicView {
   weeklyAiUsed: number;
   weeklyAiLimit: number;
   weeklyAiRemaining: number;
+}
+
+export interface GiftCodeRow {
+  code: string;
+  duration_days: number;
+  max_uses: number;
+  used_count: number;
+  expires_at_ms: number | null;
+  active: number;
+  note: string | null;
+  created_at: string;
+}
+
+export interface GiftRedemptionRow {
+  id: string;
+  code: string;
+  user_id: string;
+  granted_until_ms: number;
+  redeemed_at: string;
 }

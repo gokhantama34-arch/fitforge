@@ -156,4 +156,17 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  redeemGiftCode: (code: string) =>
+    apiFetch<{
+      ok: boolean;
+      code: string;
+      durationDays: number;
+      grantedUntilMs: number;
+      user: AuthUser;
+      message: string;
+    }>('/api/gift/redeem', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
 };

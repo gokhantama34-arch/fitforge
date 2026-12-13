@@ -8,8 +8,9 @@ import type { Env } from '../types';
 function createMockD1(): { db: D1Database; raw: DatabaseSync } {
   const raw = new DatabaseSync(':memory:');
   const schemaPath = path.resolve(__dirname, '../../migrations/0001_init.sql');
-  const sql = fs.readFileSync(schemaPath, 'utf8');
-  raw.exec(sql);
+  const giftSchemaPath = path.resolve(__dirname, '../../migrations/0002_gift_codes.sql');
+  raw.exec(fs.readFileSync(schemaPath, 'utf8'));
+  raw.exec(fs.readFileSync(giftSchemaPath, 'utf8'));
 
   const makeStmt = (query: string, bound: unknown[] = []) => ({
     bind(...params: unknown[]) {
@@ -415,5 +416,136 @@ describe('FitForge Cloudflare Worker API', () => {
       body: JSON.stringify({ productId: 'fitforge_pro_monthly', purchaseToken: 'fake_token' }),
     });
     expect(res.status).toBe(503);
+  });
+
+  it('supports 1-year gift codes (shared campaign + single-use), enforces limits/dedup/revoke, grants unlimited Pro AI, and cascades on account delete', async () => {
+    // Admin fails closed without ADMIN_SECRET
+    const noSecret = await call(env, '/api/admin/gift-codes', {
+      method: 'POST',
+      headers: { 'X-Admin-Secret': 'any' },
+      body: JSON.stringify({ code: 'FITFORGE365', maxUses: 2, durationDays: 365 }),
+    });
+    expect(noSecret.status).toBe(503);
+
+    const adminEnv: Env = { ...env, ADMIN_SECRET: 'super-admin-secret-999' };
+    const badSecret = await call(adminEnv, '/api/admin/gift-codes', {
+      method: 'POST',
+      headers: { 'X-Admin-Secret': 'wrong-secret' },
+      body: JSON.stringify({ code: 'FITFORGE365', maxUses: 2, durationDays: 365 }),
+    });
+    expect(badSecret.status).toBe(401);
+
+    // Create shared campaign code (max 2 uses, 365 days)
+    const createShared = await call(adminEnv, '/api/admin/gift-codes', {
+      method: 'POST',
+      headers: { 'X-Admin-Secret': 'super-admin-secret-999' },
+      body: JSON.stringify({ code: 'FITFORGE365', maxUses: 2, durationDays: 365, note: 'Launch VIP' }),
+    });
+    expect(createShared.status).toBe(201);
+    expect((createShared.body.codes as string[])[0]).toBe('FITFORGE365');
+
+    // Create 2 single-use random codes (365 days)
+    const createBatch = await call(adminEnv, '/api/admin/gift-codes', {
+      method: 'POST',
+      headers: { 'X-Admin-Secret': 'super-admin-secret-999' },
+      body: JSON.stringify({ count: 2, maxUses: 1, durationDays: 365, note: 'Single VIP' }),
+    });
+    expect(createBatch.status).toBe(201);
+    const singleCodes = createBatch.body.codes as string[];
+    expect(singleCodes).toHaveLength(2);
+    expect(singleCodes[0]).toMatch(/^FF-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    // Register 3 users
+    const u1 = await call(adminEnv, '/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'U1', email: 'u1@fitforge.app', password: 'Password123!' }),
+    });
+    const u2 = await call(adminEnv, '/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'U2', email: 'u2@fitforge.app', password: 'Password123!' }),
+    });
+    const u3 = await call(adminEnv, '/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'U3', email: 'u3@fitforge.app', password: 'Password123!' }),
+    });
+
+    // User 1 redeems shared code (case-insensitive) -> unlocks 1 year Pro
+    const r1 = await call(adminEnv, '/api/gift/redeem', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u1.body.token}` },
+      body: JSON.stringify({ code: '  fitforge365  ' }),
+    });
+    expect(r1.status).toBe(200);
+    const u1View = r1.body.user as Record<string, unknown>;
+    expect(u1View.isPro).toBe(true);
+    expect(u1View.weeklyAiLimit).toBe(9999);
+    expect(Number(u1View.proExpiryMs)).toBeGreaterThan(Date.now() + 364 * 86400_000);
+
+    // User 1 now gets unlimited AI (>3 weekly calls succeed without 429)
+    for (let i = 0; i < 4; i++) {
+      const aiRes = await call(adminEnv, '/api/ai/coach', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${u1.body.token}` },
+        body: JSON.stringify({ question: `Pro call ${i}`, context: {} }),
+      });
+      expect(aiRes.status).toBe(200);
+    }
+
+    // Duplicate redemption by same user blocked
+    const r1Dup = await call(adminEnv, '/api/gift/redeem', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u1.body.token}` },
+      body: JSON.stringify({ code: 'FITFORGE365' }),
+    });
+    expect(r1Dup.status).toBe(409);
+
+    // User 2 redeems shared code (2/2)
+    const r2 = await call(adminEnv, '/api/gift/redeem', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u2.body.token}` },
+      body: JSON.stringify({ code: 'FITFORGE365' }),
+    });
+    expect(r2.status).toBe(200);
+
+    // User 3 hits max_uses exhaustion on shared code
+    const r3Exhausted = await call(adminEnv, '/api/gift/redeem', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u3.body.token}` },
+      body: JSON.stringify({ code: 'FITFORGE365' }),
+    });
+    expect(r3Exhausted.status).toBe(409);
+
+    // Revoke singleCodes[0] -> User 3 gets 410
+    const rev = await call(adminEnv, '/api/admin/gift-codes/revoke', {
+      method: 'POST',
+      headers: { 'X-Admin-Secret': 'super-admin-secret-999' },
+      body: JSON.stringify({ code: singleCodes[0] }),
+    });
+    expect(rev.status).toBe(200);
+
+    const r3Revoked = await call(adminEnv, '/api/gift/redeem', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u3.body.token}` },
+      body: JSON.stringify({ code: singleCodes[0] }),
+    });
+    expect(r3Revoked.status).toBe(410);
+
+    // User 3 redeems valid singleCodes[1] -> 1 year Pro
+    const r3Ok = await call(adminEnv, '/api/gift/redeem', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${u3.body.token}` },
+      body: JSON.stringify({ code: singleCodes[1] }),
+    });
+    expect(r3Ok.status).toBe(200);
+
+    // Deleting User 3 cascades gift_redemptions cleanly
+    const delU3 = await call(adminEnv, '/api/auth/account', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${u3.body.token}` },
+      body: JSON.stringify({ password: 'Password123!' }),
+    });
+    expect(delU3.status).toBe(200);
+    const leftCount = raw.prepare('SELECT COUNT(*) as c FROM gift_redemptions WHERE code = ?').get(singleCodes[1]) as { c: number };
+    expect(leftCount.c).toBe(0);
   });
 });

@@ -5,6 +5,7 @@ import {
   Crown,
   Download,
   ExternalLink,
+  Gift,
   LogOut,
   Send,
   Shield,
@@ -36,6 +37,7 @@ export const ProfileCoachScreen: React.FC<Props> = ({ onUpgradeClick }) => {
     logoutAccount,
     deleteAccountPermanently,
     syncNow,
+    redeemGiftCode,
     updateWeeklyAiRemaining,
   } = useAppStore();
   const lang = state.profile.language;
@@ -61,6 +63,11 @@ export const ProfileCoachScreen: React.FC<Props> = ({ onUpgradeClick }) => {
   const [curPw, setCurPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [showProfileEdit, setShowProfileEdit] = useState(false);
+
+  // Gift / VIP code redemption state
+  const [giftCodeInput, setGiftCodeInput] = useState('');
+  const [giftBusy, setGiftBusy] = useState(false);
+  const [giftMsg, setGiftMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const coachContext = useMemo(() => {
     const weekAgo = Date.now() - 7 * 86400_000;
@@ -189,6 +196,45 @@ export const ProfileCoachScreen: React.FC<Props> = ({ onUpgradeClick }) => {
       ? state.profile.equipment.filter((e) => e !== eq)
       : [...state.profile.equipment, eq];
     updateProfile({ equipment: next.length ? next : ['bodyweight'] });
+  };
+
+  const handleRedeemGift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = giftCodeInput.trim().toUpperCase();
+    if (cleaned.length < 4) return;
+    if (!user) {
+      setGiftMsg({
+        ok: false,
+        text:
+          lang === 'tr'
+            ? 'Hediye kodunu tanımlamak için önce yukarıdan ücretsiz hesap açın veya giriş yapın.'
+            : 'Please create a free account or sign in above before redeeming a gift code.',
+      });
+      return;
+    }
+    setGiftBusy(true);
+    setGiftMsg(null);
+    try {
+      const res = await redeemGiftCode(cleaned);
+      setGiftCodeInput('');
+      const untilStr = res.grantedUntilMs
+        ? new Date(res.grantedUntilMs).toLocaleDateString(lang === 'tr' ? 'tr-TR' : 'en-US')
+        : '';
+      setGiftMsg({
+        ok: true,
+        text:
+          lang === 'tr'
+            ? `${res.durationDays ?? 365} günlük tüm FitForge Pro özellikleri ücretsiz açıldı!${untilStr ? ` (Bitiş: ${untilStr})` : ''}`
+            : `All FitForge Pro features unlocked for ${res.durationDays ?? 365} days!${untilStr ? ` (Valid until: ${untilStr})` : ''}`,
+      });
+    } catch (err) {
+      setGiftMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : lang === 'tr' ? 'Kod geçersiz.' : 'Invalid code.',
+      });
+    } finally {
+      setGiftBusy(false);
+    }
   };
 
   return (
@@ -436,6 +482,53 @@ export const ProfileCoachScreen: React.FC<Props> = ({ onUpgradeClick }) => {
         )}
       </div>
 
+      {/* Complimentary 1-Year Gift / VIP Code Card */}
+      <div className="rounded-2xl bg-[#111827] border border-emerald-500/30 p-4 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-black text-white flex items-center gap-1.5">
+            <Gift className="w-4 h-4 text-emerald-400" />
+            {lang === 'tr' ? 'Hediye / VIP Kodu' : 'Gift / VIP Code'}
+          </h3>
+          {user?.isPro && user.proExpiryMs && (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+              {lang === 'tr' ? 'Bitiş: ' : 'Until: '}
+              {new Date(user.proExpiryMs).toLocaleDateString(lang === 'tr' ? 'tr-TR' : 'en-US')}
+            </span>
+          )}
+        </div>
+        <p className="text-[11px] text-slate-400">
+          {lang === 'tr'
+            ? 'Size özel tanımlanan hediye kodunu girerek 1 yıllık tüm FitForge Pro özelliklerini ücretsiz aktifleştirebilirsiniz.'
+            : 'Enter your complimentary gift code to unlock all FitForge Pro features free for 1 full year.'}
+        </p>
+        <form onSubmit={handleRedeemGift} className="flex gap-2">
+          <input
+            value={giftCodeInput}
+            onChange={(e) => setGiftCodeInput(e.target.value.toUpperCase())}
+            placeholder={lang === 'tr' ? 'Kodu girin (örn. FITFORGE365)' : 'Enter code (e.g. FITFORGE365)'}
+            className="flex-1 rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-mono tracking-wider text-white uppercase"
+          />
+          <button
+            type="submit"
+            disabled={giftBusy || giftCodeInput.trim().length < 4}
+            className="px-4 py-2 rounded-xl bg-emerald-500 disabled:opacity-40 text-slate-950 font-black text-xs"
+          >
+            {giftBusy ? '...' : lang === 'tr' ? 'Aktifleştir' : 'Redeem'}
+          </button>
+        </form>
+        {giftMsg && (
+          <div
+            className={`p-2.5 rounded-xl text-xs border ${
+              giftMsg.ok
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+            }`}
+          >
+            {giftMsg.text}
+          </div>
+        )}
+      </div>
+
       {/* Preferences, Profile/Equipment Editor & Data Export */}
       <div className="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
         <div className="flex items-center justify-between">
@@ -499,7 +592,46 @@ export const ProfileCoachScreen: React.FC<Props> = ({ onUpgradeClick }) => {
             <div className="flex flex-wrap gap-1.5">
               {(['bodyweight', 'dumbbell', 'band', 'kettlebell', 'pullup_bench', 'gym'] as EquipmentType[]).map((eq) => {
                 const on = state.profile.equipment.includes(eq);
-                return (
+                const handleRedeemGift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = giftCodeInput.trim().toUpperCase();
+    if (cleaned.length < 4) return;
+    if (!user) {
+      setGiftMsg({
+        ok: false,
+        text:
+          lang === 'tr'
+            ? 'Hediye kodunu tanımlamak için önce yukarıdan ücretsiz hesap açın veya giriş yapın.'
+            : 'Please create a free account or sign in above before redeeming a gift code.',
+      });
+      return;
+    }
+    setGiftBusy(true);
+    setGiftMsg(null);
+    try {
+      const res = await redeemGiftCode(cleaned);
+      setGiftCodeInput('');
+      const untilStr = res.grantedUntilMs
+        ? new Date(res.grantedUntilMs).toLocaleDateString(lang === 'tr' ? 'tr-TR' : 'en-US')
+        : '';
+      setGiftMsg({
+        ok: true,
+        text:
+          lang === 'tr'
+            ? `${res.durationDays ?? 365} günlük tüm FitForge Pro özellikleri ücretsiz açıldı!${untilStr ? ` (Bitiş: ${untilStr})` : ''}`
+            : `All FitForge Pro features unlocked for ${res.durationDays ?? 365} days!${untilStr ? ` (Valid until: ${untilStr})` : ''}`,
+      });
+    } catch (err) {
+      setGiftMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : lang === 'tr' ? 'Kod geçersiz.' : 'Invalid code.',
+      });
+    } finally {
+      setGiftBusy(false);
+    }
+  };
+
+  return (
                   <button
                     key={eq}
                     type="button"

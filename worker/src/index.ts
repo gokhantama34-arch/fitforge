@@ -12,6 +12,13 @@ import {
 import { pullSyncBundle, pushSyncBundle } from './sync';
 import { analyzeMealWithAi, runAiCoach } from './ai';
 import { verifyPlaySubscription } from './billing';
+import {
+  createGiftCodes,
+  listGiftCodes,
+  redeemGiftCode,
+  revokeGiftCode,
+  verifyAdminAccess,
+} from './gift';
 
 function corsHeaders(env: Env, request: Request): Record<string, string> {
   const origin = request.headers.get('Origin') || '';
@@ -401,6 +408,51 @@ export default {
           isPro: auth.publicView.isPro,
           proExpiryMs: auth.publicView.proExpiryMs,
         });
+      }
+
+      // Gift / VIP 1-Year Pro Code Redemption (authenticated user)
+      if (request.method === 'POST' && path === '/api/gift/redeem') {
+        const auth = await requireAuthUser(request, env);
+        if (!auth) {
+          return finish(401, {
+            error: 'Hediye kodunu hesabınıza tanımlamak için önce ücretsiz giriş yapın.',
+          });
+        }
+        const body = await readJson<{ code?: string }>(request);
+        const res = await redeemGiftCode(env, auth.user, body?.code || '');
+        return finish(res.status, res.payload);
+      }
+
+      // Admin Gift Code Management (guarded by ADMIN_SECRET)
+      if (path === '/api/admin/gift-codes' && request.method === 'POST') {
+        const admin = await verifyAdminAccess(request, env);
+        if (!admin.ok) return finish(admin.status, { error: admin.error });
+        const body = await readJson<{
+          code?: string;
+          count?: number;
+          prefix?: string;
+          durationDays?: number;
+          maxUses?: number;
+          expiresAtMs?: number | null;
+          note?: string;
+        }>(request);
+        const res = await createGiftCodes(env, body || {});
+        return finish(res.status, res.payload);
+      }
+
+      if (path === '/api/admin/gift-codes' && request.method === 'GET') {
+        const admin = await verifyAdminAccess(request, env);
+        if (!admin.ok) return finish(admin.status, { error: admin.error });
+        const res = await listGiftCodes(env);
+        return finish(res.status, res.payload);
+      }
+
+      if (path === '/api/admin/gift-codes/revoke' && request.method === 'POST') {
+        const admin = await verifyAdminAccess(request, env);
+        if (!admin.ok) return finish(admin.status, { error: admin.error });
+        const body = await readJson<{ code?: string }>(request);
+        const res = await revokeGiftCode(env, body?.code || '');
+        return finish(res.status, res.payload);
       }
 
       return finish(404, { error: 'Endpoint bulunamadı.' });

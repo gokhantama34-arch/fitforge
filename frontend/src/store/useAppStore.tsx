@@ -237,6 +237,12 @@ interface AppContextValue {
   deleteAccountPermanently: (password: string) => Promise<void>;
   syncNow: () => Promise<{ ok: boolean; message: string }>;
   refreshAuthMe: () => Promise<void>;
+  redeemGiftCode: (code: string) => Promise<{
+    ok: boolean;
+    message: string;
+    durationDays?: number;
+    grantedUntilMs?: number;
+  }>;
   updateWeeklyAiRemaining: (remaining: number) => void;
 }
 
@@ -587,6 +593,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncNow = useCallback(() => syncWithServer(state), [state, syncWithServer]);
 
+  const redeemGiftCode = useCallback(async (rawCode: string) => {
+    const res = await apiClient.redeemGiftCode(rawCode.trim().toUpperCase());
+    if (res.user) {
+      setUser(res.user);
+    }
+    return {
+      ok: res.ok,
+      message: res.message,
+      durationDays: res.durationDays,
+      grantedUntilMs: res.grantedUntilMs,
+    };
+  }, []);
+
   const updateWeeklyAiRemaining = useCallback((remaining: number) => {
     setUser((prev) =>
       prev
@@ -632,6 +651,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deleteAccountPermanently,
     syncNow,
     refreshAuthMe,
+    redeemGiftCode,
     updateWeeklyAiRemaining,
   };
 

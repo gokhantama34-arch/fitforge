@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Crown, X } from 'lucide-react';
+import { Check, Crown, Gift, X } from 'lucide-react';
 import type { AuthUser, Language } from '../types/domain';
 import { nativeBridge } from '../services/nativeBridge';
 import { apiClient } from '../services/apiClient';
@@ -28,6 +28,7 @@ export const ProUpgradeModal: React.FC<Props> = ({
 }) => {
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [giftCode, setGiftCode] = useState('');
 
   if (!open) return null;
 
@@ -87,6 +88,38 @@ export const ProUpgradeModal: React.FC<Props> = ({
       } else {
         setStatusMsg(res.error || (lang === 'tr' ? 'Aktif abonelik bulunamadı.' : 'No active subscription found.'));
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRedeemGift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = giftCode.trim().toUpperCase();
+    if (cleaned.length < 4) return;
+    if (!user) {
+      setStatusMsg(
+        lang === 'tr'
+          ? 'Hediye kodunu hesabına tanımlamak için önce ücretsiz giriş yapmalısın.'
+          : 'Please sign in first to bind your gift code to your account.'
+      );
+      onNeedLogin();
+      return;
+    }
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await apiClient.redeemGiftCode(cleaned);
+      await onPurchased();
+      setGiftCode('');
+      const untilText = new Date(res.grantedUntilMs).toLocaleDateString(lang === 'tr' ? 'tr-TR' : 'en-US');
+      setStatusMsg(
+        lang === 'tr'
+          ? `Tebrikler! ${res.durationDays} günlük FitForge Pro açıldı (Bitiş: ${untilText}).`
+          : `Unlocked ${res.durationDays}-day FitForge Pro (Valid until: ${untilText}).`
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : lang === 'tr' ? 'Kod doğrulanamadı.' : 'Invalid gift code.');
     } finally {
       setBusy(false);
     }
@@ -169,6 +202,32 @@ export const ProUpgradeModal: React.FC<Props> = ({
         >
           {t(lang, 'restorePurchases')}
         </button>
+
+        {/* Complimentary Gift / VIP Code */}
+        <form
+          onSubmit={handleRedeemGift}
+          className="mt-3 p-3 rounded-2xl bg-slate-900/90 border border-emerald-500/30 space-y-2"
+        >
+          <div className="flex items-center gap-1.5 text-xs font-black text-emerald-400">
+            <Gift className="w-3.5 h-3.5" />
+            {lang === 'tr' ? 'Hediye / VIP Kodu Kullan' : 'Redeem Gift / VIP Code'}
+          </div>
+          <div className="flex gap-2">
+            <input
+              value={giftCode}
+              onChange={(e) => setGiftCode(e.target.value.toUpperCase())}
+              placeholder={lang === 'tr' ? 'Örn: FITFORGE365' : 'e.g. FITFORGE365'}
+              className="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-mono tracking-wider text-white uppercase"
+            />
+            <button
+              type="submit"
+              disabled={busy || giftCode.trim().length < 4}
+              className="px-3.5 py-2 rounded-xl bg-emerald-500 disabled:opacity-40 text-slate-950 font-black text-xs"
+            >
+              {lang === 'tr' ? 'Uygula' : 'Apply'}
+            </button>
+          </div>
+        </form>
 
         {nativeBridge.isDebugBuild() && (
           <label className="mt-3 flex items-center justify-between p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-xs text-sky-300 cursor-pointer">
