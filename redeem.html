@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>FitForge — 1 Yıllık Pro Hediye Kodu Kullan</title>
+  <style>
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#090D16;color:#E2E8F0;line-height:1.6;max-width:520px;margin:0 auto;padding:32px 20px}
+    h1{color:#10B981;margin-bottom:6px}
+    .sub{color:#94A3B8;font-size:14px;margin-top:0}
+    .card{background:#111827;border:1px solid #1F2937;border-radius:16px;padding:24px;margin-top:16px}
+    .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+    .tab{padding:10px;border-radius:10px;border:1px solid #334155;background:#0F172A;color:#94A3B8;font-weight:700;cursor:pointer;font-size:13px}
+    .tab.active{background:#10B981;color:#022C22;border-color:#10B981}
+    label{display:block;font-size:13px;margin:12px 0 6px;color:#CBD5E1;font-weight:600}
+    input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #334155;background:#0F172A;color:#F8FAFC;font-size:15px}
+    input.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase;letter-spacing:1.5px;border-color:#10B981}
+    button.primary{width:100%;margin-top:18px;padding:13px;border:none;border-radius:12px;background:#10B981;color:#022C22;font-weight:800;font-size:15px;cursor:pointer}
+    button.primary:disabled{opacity:.5;cursor:not-allowed}
+    .msg{margin-top:14px;padding:12px;border-radius:10px;font-size:14px;display:none}
+    .ok{background:#064E3B;color:#A7F3D0;border:1px solid #10B981;display:block}
+    .err{background:#7F1D1D;color:#FECACA;border:1px solid #EF4444;display:block}
+    a{color:#38BDF8}
+  </style>
+</head>
+<body>
+  <h1>FitForge 1 Yıllık Pro Hediye Kodu</h1>
+  <p class="sub">Hediye kodunuzu hesabınıza tanımlayarak sınırsız AI yemek fotoğrafı analizi, sınırsız AI Koç, ileri salon programları ve tüm Pro özellikleri <strong>1 yıl boyunca ücretsiz</strong> açın.</p>
+  <div class="card">
+    <div class="tabs">
+      <button type="button" id="tabLogin" class="tab active">Mevcut Hesabım Var</button>
+      <button type="button" id="tabRegister" class="tab">Yeni Hesap Oluştur</button>
+    </div>
+    <form id="redeemForm">
+      <div id="nameWrap" style="display:none">
+        <label for="name">Adınız</label>
+        <input id="name" type="text" placeholder="Örn: Gökhan" />
+      </div>
+      <label for="email">E-posta Adresiniz</label>
+      <input id="email" type="email" required placeholder="ornek@mail.com" />
+      <label for="password">Şifreniz (en az 6 karakter)</label>
+      <input id="password" type="password" required minlength="6" placeholder="••••••••" />
+      <label for="giftCode">Hediye / VIP Kodu</label>
+      <input id="giftCode" class="code" type="text" required minlength="4" placeholder="FITFORGE365 veya FF-XXXX-XXXX" />
+      <button id="submitBtn" class="primary" type="submit">1 Yıllık Ücretsiz Pro'yu Aktifleştir</button>
+      <div id="status" class="msg"></div>
+    </form>
+  </div>
+  <p style="font-size:13px;color:#94A3B8;margin-top:16px">Aktifleştirme sonrası Android uygulamasında aynı e-posta ile giriş yaptığınızda Pro üyeliğiniz otomatik açılır. · <a href="./">Web Uygulamasına Git</a></p>
+  <script>
+    const API = 'https://fitforge-api.fitforge-gokhan.workers.dev';
+    let mode = 'login';
+    const tabLogin = document.getElementById('tabLogin');
+    const tabRegister = document.getElementById('tabRegister');
+    const nameWrap = document.getElementById('nameWrap');
+    const codeInput = document.getElementById('giftCode');
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('code')) codeInput.value = params.get('code').trim().toUpperCase();
+
+    function setMode(m) {
+      mode = m;
+      tabLogin.classList.toggle('active', m === 'login');
+      tabRegister.classList.toggle('active', m === 'register');
+      nameWrap.style.display = m === 'register' ? 'block' : 'none';
+    }
+    tabLogin.addEventListener('click', () => setMode('login'));
+    tabRegister.addEventListener('click', () => setMode('register'));
+
+    document.getElementById('redeemForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('submitBtn');
+      const status = document.getElementById('status');
+      btn.disabled = true;
+      status.className = 'msg';
+      try {
+        const email = document.getElementById('email').value.trim();
+        const password = document.getElementById('password').value;
+        const name = document.getElementById('name').value.trim() || 'FitForge';
+        const code = codeInput.value.trim().toUpperCase();
+
+        const authUrl = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+        const authBody = mode === 'register' ? { name, email, password } : { email, password };
+        const authRes = await fetch(API + authUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(authBody)
+        });
+        const authData = await authRes.json().catch(() => ({}));
+        if (!authRes.ok || !authData.token) {
+          throw new Error(authData.error || 'Hesap girişi başarısız.');
+        }
+
+        const giftRes = await fetch(API + '/api/gift/redeem', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + authData.token
+          },
+          body: JSON.stringify({ code })
+        });
+        const giftData = await giftRes.json().catch(() => ({}));
+        if (!giftRes.ok) {
+          throw new Error(giftData.error || 'Hediye kodu doğrulanamadı.');
+        }
+
+        const untilDate = new Date(giftData.grantedUntilMs).toLocaleDateString('tr-TR');
+        status.textContent = `Tebrikler! ${giftData.durationDays} günlük FitForge Pro üyeliğiniz aktif edildi (Bitiş: ${untilDate}). Uygulamada aynı hesapla giriş yaparak hemen kullanabilirsiniz.`;
+        status.className = 'msg ok';
+        codeInput.value = '';
+      } catch (err) {
+        status.textContent = err.message || 'Bağlantı hatası oluştu.';
+        status.className = 'msg err';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
