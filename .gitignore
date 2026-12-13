@@ -1,0 +1,22 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+.gradle/
+.superpowers/
+
+# Secrets & keystores (NEVER commit)
+.env
+.env.local
+.env.*.local
+*.jks
+*.keystore
+*.p12
+android-apk/local.properties
+android-apk/keystore/
+
+# Packaged binaries & generated assets
+*.apk
+*.aab
+android-apk/app/src/main/assets/
+worker/dist/

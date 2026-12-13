@@ -1,0 +1,16 @@
+{
+  "name": "FitForge — Zayıflama & Kas Gelişimi",
+  "short_name": "FitForge",
+  "description": "Bilimsel Body Recomposition: Progressive Overload, Anatomik Kas Haritası, AI Kalori & Aralıklı Oruç",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#090D16",
+  "theme_color": "#090D16",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
